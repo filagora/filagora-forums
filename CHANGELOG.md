@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.13] - 2026-12-02
+
 ### Fixed
 
 - The mention, new-thread, thread-update and digest emails put thread titles and post text in as plain text, so a Markdown link or image in them no longer appears in the mail.

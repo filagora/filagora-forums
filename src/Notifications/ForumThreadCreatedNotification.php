@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filagora\Forums\Notifications;
 
+use Filagora\Core\Support\MailText;
 use Filagora\Forums\Models\Forum;
 use Filagora\Forums\Models\Thread;
 use Filagora\Forums\Notifications\Concerns\GatesOnThreadAccess;
@@ -36,7 +37,7 @@ final class ForumThreadCreatedNotification extends Notification implements Shoul
         $replace = ['thread' => $this->thread->title, 'forum' => $forum instanceof Forum ? $forum->name : ''];
         $mail = (new MailMessage)
             ->subject(__('filagora-forums::subscriptions.new_thread.subject', $replace))
-            ->line(__('filagora-forums::subscriptions.new_thread.intro', $replace));
+            ->line(MailText::line('filagora-forums::subscriptions.new_thread.intro', $replace));
 
         $name = config('filagora-forums.subscriptions.routes.thread');
 

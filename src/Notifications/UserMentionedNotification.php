@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filagora\Forums\Notifications;
 
+use Filagora\Core\Support\MailText;
 use Filagora\Forums\Models\Post;
 use Filagora\Forums\Models\Thread;
 use Filagora\Forums\Notifications\Concerns\GatesOnThreadAccess;
@@ -37,8 +38,8 @@ final class UserMentionedNotification extends Notification implements ShouldQueu
         $title = $thread instanceof Thread ? $thread->title : '';
         $mail = (new MailMessage)
             ->subject(__('filagora-forums::mentions.subject', ['thread' => $title]))
-            ->line(__('filagora-forums::mentions.intro', ['thread' => $title]))
-            ->line(Str::limit(trim(strip_tags($this->post->body)), 300));
+            ->line(MailText::line('filagora-forums::mentions.intro', ['thread' => $title]))
+            ->line(MailText::plain(Str::limit(trim(strip_tags($this->post->body)), 300)));
 
         $name = config('filagora-forums.mentions.routes.thread');
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filagora\Forums\Notifications;
 
+use Filagora\Core\Support\MailText;
 use Filagora\Forums\Models\Post;
 use Filagora\Forums\Models\Thread;
 use Filagora\Forums\Notifications\Concerns\GatesOnThreadAccess;
@@ -35,8 +36,8 @@ final class ThreadUpdatedNotification extends Notification implements ShouldQueu
     {
         $mail = (new MailMessage)
             ->subject(__('filagora-forums::subscriptions.updated.subject', ['thread' => $this->thread->title]))
-            ->line(__('filagora-forums::subscriptions.updated.intro', ['thread' => $this->thread->title]))
-            ->line(Str::limit(trim(strip_tags($this->post->body)), 300));
+            ->line(MailText::line('filagora-forums::subscriptions.updated.intro', ['thread' => $this->thread->title]))
+            ->line(MailText::plain(Str::limit(trim(strip_tags($this->post->body)), 300)));
 
         $name = config('filagora-forums.subscriptions.routes.thread');
 

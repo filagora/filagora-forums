@@ -253,7 +253,7 @@ it('builds the update mail with the thread and a link when the host names the ro
     Notification::assertSentTo($reader, ThreadUpdatedNotification::class, function ($n) use ($reader) {
         $mail = $n->toMail($reader);
 
-        return str_contains($mail->subject, 'Hello thread') && in_array('Look at this', $mail->introLines, true) && str_contains((string) $mail->actionUrl, '/t/');
+        return str_contains($mail->subject, 'Hello thread') && in_array('Look at this', array_map('strval', $mail->introLines), true) && str_contains((string) $mail->actionUrl, '/t/');
     });
 });
 
@@ -339,7 +339,7 @@ it('emails the digest, grouped by thread, through the command', function () {
     Notification::assertSentTo($reader, ThreadDigestNotification::class, function ($n) use ($reader) {
         $mail = $n->toMail($reader);
 
-        return $mail->subject === 'Your daily thread digest' && in_array('**Hello thread** (1 new post)', $mail->introLines, true) && in_array('> Digest body', $mail->introLines, true);
+        return $mail->subject === 'Your daily thread digest' && in_array('**Hello thread** (1 new post)', array_map('strval', $mail->introLines), true) && in_array('> Digest body', array_map('strval', $mail->introLines), true);
     });
 });
 
@@ -450,4 +450,29 @@ it('does not send a queued notification to someone who can no longer open the th
 
     $author = TestUser::query()->find($thread->author_id);
     expect((new ThreadUpdatedNotification($thread, $post))->via($author))->toBe(['mail']);
+});
+
+it('shows thread titles and post text in subscription mail as plain text, with no link or image of its own', function () {
+    $thread = subThread();
+    $thread->forceFill(['title' => 'Hi [your account](https://evil.example/login)'])->save();
+    $reader = follower($thread);
+    $post = subPost($thread, TestUser::make('Poster'), '![](https://evil.example/pixel.gif) [Sign in](https://evil.example/login)');
+    $post->setRelation('thread', $thread);
+    $item = new ThreadSubscriptionDigestItem(['thread_id' => $thread->id, 'post_id' => $post->id]);
+    $item->setRelation('thread', $thread)->setRelation('post', $post);
+
+    $mails = [
+        (new ThreadUpdatedNotification($thread, $post))->toMail($reader),
+        (new ForumThreadCreatedNotification($thread))->toMail($reader),
+        (new UserMentionedNotification($post))->toMail($reader),
+        (new ThreadDigestNotification(DeliveryMode::DAILY, [$item]))->toMail($reader),
+    ];
+
+    foreach ($mails as $mail) {
+        $html = (string) $mail->render();
+
+        expect($html)->not->toContain('<a href="https://evil.example')
+            ->and($html)->not->toContain('src="https://evil.example')
+            ->and($html)->toContain('your account');
+    }
 });

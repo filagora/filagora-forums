@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filagora\Forums\Notifications;
 
+use Filagora\Core\Support\MailText;
 use Filagora\Forums\Enums\DeliveryMode;
 use Filagora\Forums\Models\Post;
 use Filagora\Forums\Models\Thread;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 /**
@@ -61,12 +63,12 @@ final class ThreadDigestNotification extends Notification implements ShouldQueue
             $first = $items->first();
             $thread = $first->thread;
             $title = $thread instanceof Thread ? $thread->title : '';
-            $mail->line('**'.$title.'** ('.trans_choice('filagora-forums::subscriptions.digest.new_posts', $items->count(), ['count' => $items->count()]).')');
+            $mail->line(new HtmlString('**'.MailText::plain($title).'** ('.trans_choice('filagora-forums::subscriptions.digest.new_posts', $items->count(), ['count' => $items->count()]).')'));
 
             foreach ($items as $item) {
                 /** @var ThreadSubscriptionDigestItem $item */
                 $post = $item->post;
-                $mail->line('> '.Str::limit(trim(strip_tags($post instanceof Post ? $post->body : '')), 200));
+                $mail->line(new HtmlString('> '.MailText::plain(Str::limit(trim(strip_tags($post instanceof Post ? $post->body : '')), 200))));
             }
 
             if ($linkable && $thread instanceof Thread) {

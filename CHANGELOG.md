@@ -5,6 +5,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The mention, new-thread, thread-update and digest emails put thread titles and post text in as plain text, so a Markdown link or image in them no longer appears in the mail.
+
+### Changed
+
+- Requires `filagora/filagora-core` 0.2.8 or later (for `MailText`).
+
 ## [0.6.12] - 2026-11-18
 
 ### Fixed

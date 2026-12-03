@@ -16,6 +16,7 @@ use Filagora\Forums\Models\PostAttachment;
 use Filagora\Forums\Models\Thread;
 use Filagora\Forums\Services\Attachments;
 use Filagora\Forums\Services\ForumAccess;
+use Filagora\Forums\Services\PostRelocation;
 use Filagora\Forums\Support\Abilities;
 use Filagora\Forums\Tests\Support\TestUser;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -556,4 +557,25 @@ it('says the file is gone when the disk cannot be read even though it reports th
     Storage::set('local', $disk);
 
     expect(fn () => attachments()->stream($file))->toThrow(AttachmentRefused::class);
+});
+
+it('follows a moved post: a file in a post moved to a staff-only thread is no longer downloadable by members', function () {
+    $author = TestUser::make('Author');
+    $post = attachmentPost(author: $author);
+    $moderator = staffMember();
+    [$attachment] = attachments()->store($post, $author, [UploadedFile::fake()->image('photo.png', 100, 80)]);
+
+    $group = ForumGroup::query()->first();
+    $staffForum = Forum::create(['forum_group_id' => $group->id, 'name' => 'Staff', 'slug' => 'staff-'.uniqid(), 'visibility' => ForumVisibility::STAFF_ONLY]);
+    $destination = Thread::create(['forum_id' => $staffForum->id, 'author_id' => $author->id, 'title' => 'Private', 'slug' => 'p-'.uniqid()]);
+
+    $member = TestUser::make('Member');
+    expect(attachments()->canView($attachment->refresh(), $member))->toBeTrue();
+
+    app()->forgetInstance(PostRelocation::class);
+    app(PostRelocation::class)->move($moderator, $post->refresh(), $destination);
+
+    expect($attachment->refresh()->thread_id)->toBe($destination->id)
+        ->and(attachments()->canView($attachment, $member))->toBeFalse()
+        ->and(attachments()->canView($attachment, $moderator))->toBeTrue();
 });

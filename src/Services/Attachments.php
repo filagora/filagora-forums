@@ -123,7 +123,8 @@ class Attachments
         }
 
         $post = $attachment->post;
-        $thread = $attachment->thread ?? ($post instanceof Post ? $post->thread : null);
+        // The post's own thread decides: the attachment's copy of it can be left behind when a post moves.
+        $thread = ($post instanceof Post ? $post->thread : null) ?? $attachment->thread;
 
         if (! $thread instanceof Thread) {
             foreach ($this->authorizers as $rule) {

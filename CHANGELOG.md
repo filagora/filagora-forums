@@ -5,6 +5,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- An author can no longer edit a post in a thread a moderator locked, in a read-only forum, or after the post was rejected. Moderators still can.
+- An approved post edited by an author who needs approval (the forum asks for it, or the author is held for review) goes back to pending, and so does its thread when it is the first post, so approved text cannot be swapped for something else.
+- A forum in a group that is switched off is hidden, and cannot be posted in, for everyone but staff. Before, only the list and search dropped it; a thread or file address still opened.
+- Moving or promoting a post moves its attachments with it, and a file is judged by its post's thread, so a file in a post moved to a private thread is no longer served under the old thread's rules.
+
 ## [0.6.13] - 2026-12-02
 
 ### Fixed

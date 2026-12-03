@@ -5,6 +5,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-03
+
 ### Fixed
 
 - An author can no longer edit a post in a thread a moderator locked, in a read-only forum, or after the post was rejected. Moderators still can.

@@ -72,6 +72,7 @@ class PostRelocation
                 $sourceId = (int) $post->thread_id;
                 $post->thread_id = $destination->getKey();
                 $post->save();
+                $this->followWithAttachments($post, (int) $destination->getKey());
                 $this->log($moderator, $sourceId, $post, 'move', $reason);
                 $moved[] = [$post, $sourceId, 'move'];
             }
@@ -133,6 +134,7 @@ class PostRelocation
                 $sourceId = (int) $post->thread_id;
                 $post->thread_id = $thread->getKey();
                 $post->save();
+                $this->followWithAttachments($post, (int) $thread->getKey());
                 $action = $index === 0 ? 'promote' : 'move';
                 $this->log($moderator, $sourceId, $post, $action, $reason);
                 $moved[] = [$post, $sourceId, $action];
@@ -170,6 +172,15 @@ class PostRelocation
         }
 
         return $list;
+    }
+
+    /**
+     * A file belongs to the thread its post is in: a post moved to a private thread must not stay
+     * downloadable under the rules of the thread it came from.
+     */
+    private function followWithAttachments(Post $post, int $threadId): void
+    {
+        Models::class('post_attachment')::query()->where('post_id', $post->getKey())->update(['thread_id' => $threadId]);
     }
 
     private function log(Authenticatable $moderator, int $sourceThreadId, Post $post, string $action, ?string $reason): void

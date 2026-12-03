@@ -84,7 +84,17 @@ class ForumAccess
             return false;
         }
 
-        return $this->canModerate($user) || $post->canBeEditedByAuthor($user);
+        if ($this->canModerate($user)) {
+            return true;
+        }
+
+        // A moderator's lock, a read-only forum and a rejection are decisions about the content: the
+        // author's edit window does not reopen it.
+        if ($thread->is_locked || $forum->is_read_only || $post->isRejected()) {
+            return false;
+        }
+
+        return $post->canBeEditedByAuthor($user);
     }
 
     /**
@@ -114,6 +124,12 @@ class ForumAccess
             return true;
         }
 
+        // Switching a group off hides it everywhere, not only from the list: a thread or attachment URL
+        // inside it stops opening for anyone who is not staff.
+        if (! $this->groupIsActive($forum)) {
+            return false;
+        }
+
         return match ($forum->visibility) {
             ForumVisibility::PUBLIC => true,
             ForumVisibility::REGISTERED => $user !== null,
@@ -126,6 +142,18 @@ class ForumAccess
                 || $forum->show_when_empty
             ),
         };
+    }
+
+    private function groupIsActive(Forum $forum): bool
+    {
+        if ($forum->relationLoaded('group')) {
+            $group = $forum->getRelation('group');
+
+            return $group === null || (bool) $group->is_active;
+        }
+
+        // A long-lived worker must not remember a group that was switched off a minute ago.
+        return (bool) (Models::class('forum_group')::query()->whereKey((int) $forum->forum_group_id)->value('is_active') ?? true);
     }
 
     /**
@@ -175,7 +203,7 @@ class ForumAccess
             return true;
         }
 
-        if ($user === null) {
+        if ($user === null || ! $this->groupIsActive($forum)) {
             return false;
         }
 

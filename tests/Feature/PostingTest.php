@@ -607,3 +607,70 @@ it('imposes nothing and signs nothing until the host binds its own rules', funct
         ->and(app(ContentModerationPolicy::class)->awaitingFirstReview($user))->toBeFalse()
         ->and(app(PostSignatureResolver::class)->signatureFor($user))->toBeNull();
 });
+
+it('stops an author editing once a moderator has locked the thread, the forum is read-only or the post was rejected', function () {
+    $author = TestUser::make();
+    $staff = pEntitled(TestUser::make('Staff'), Abilities::MODERATE);
+    $posting = app(Posting::class);
+
+    $locked = pPost($author);
+    $locked->thread->update(['is_locked' => true]);
+
+    $readOnly = pPost($author);
+    $readOnly->thread->forum->update(['is_read_only' => true]);
+
+    $rejected = pPost($author);
+    $rejected->update(['moderation_status' => ContentModerationStatus::REJECTED]);
+
+    foreach ([$locked, $readOnly, $rejected] as $post) {
+        expect(pDenial(fn () => $posting->editPost($author, $post->refresh()->load('thread.forum'), 'Rewritten')))->toBe(PostingDenial::NOT_ALLOWED)
+            ->and($posting->editPost($staff, $post->refresh()->load('thread.forum'), 'Moderator fix'))->toBeTrue();
+    }
+});
+
+it('sends an approved post back for review when an author who needs approval edits it, but not when a moderator does', function () {
+    $author = TestUser::make();
+    $staff = pEntitled(TestUser::make('Staff'), Abilities::MODERATE);
+    $posting = app(Posting::class);
+    $first = pPost($author);
+    $reply = $posting->reply($author, $first->thread, 'A reply')->post->refresh();
+
+    // The forum starts asking for approval after both were approved.
+    $first->thread->forum->update(['requires_thread_approval' => true, 'requires_reply_approval' => true]);
+
+    $posting->editPost($staff, $reply->refresh()->load('thread.forum'), 'Moderator tidy');
+    expect($reply->refresh()->moderation_status)->toBe(ContentModerationStatus::APPROVED);
+
+    $posting->editPost($author, $reply->load('thread.forum'), 'Now something else');
+    expect($reply->refresh()->moderation_status)->toBe(ContentModerationStatus::PENDING)->and($reply->approved_at)->toBeNull();
+
+    $posting->editPost($author, $first->refresh()->load('thread.forum'), 'Swapped for spam');
+    expect($first->refresh()->moderation_status)->toBe(ContentModerationStatus::PENDING)
+        ->and($first->thread->refresh()->moderation_status)->toBe(ContentModerationStatus::PENDING);
+});
+
+it('leaves an author edit alone where nothing asks for approval', function () {
+    $author = TestUser::make();
+    $post = pPost($author);
+
+    app(Posting::class)->editPost($author, $post, 'Better wording');
+
+    expect($post->refresh()->moderation_status)->toBe(ContentModerationStatus::APPROVED);
+});
+
+it('hides a forum in a switched-off group from everyone but staff, and refuses posting there', function () {
+    $member = TestUser::make();
+    $staff = pEntitled(TestUser::make('Staff'), Abilities::MODERATE);
+    $forum = pForum();
+    $access = app(ForumAccess::class);
+
+    expect($access->canViewForum($forum, $member))->toBeTrue()->and($access->canPostInForum($forum, $member))->toBeTrue();
+
+    $forum->group->update(['is_active' => false]);
+    $forum = $forum->fresh();
+
+    expect($access->canViewForum($forum, $member))->toBeFalse()
+        ->and($access->canViewForum($forum, null))->toBeFalse()
+        ->and($access->canPostInForum($forum, $member))->toBeFalse()
+        ->and($access->canViewForum($forum, $staff))->toBeTrue();
+});

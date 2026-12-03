@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Filagora\Forums\Services;
 
 use Filagora\Forums\Contracts\ContentModerationPolicy;
+use Filagora\Forums\Enums\ContentModerationStatus;
 use Filagora\Forums\Enums\PostingDenial;
 use Filagora\Forums\Events\PostEdited;
 use Filagora\Forums\Exceptions\PostingNotPermitted;
@@ -27,6 +28,7 @@ class Posting
         private readonly ThreadCreation $threads,
         private readonly ReplyCreation $replies,
         private readonly ContentModerationPolicy $users,
+        private readonly ApprovalRules $approvals,
     ) {}
 
     /**
@@ -142,10 +144,43 @@ class Posting
             'content_format' => 'markdown',
             'edited_at' => now(),
             'edited_by_id' => $user->getAuthIdentifier(),
-        ])->save();
+        ] + $this->holdForReapproval($user, $post))->save();
 
         PostEdited::dispatch($post, $user);
 
         return true;
+    }
+
+    /**
+     * An author who needs approval must not get a harmless text approved and then swap it for something
+     * else: their edit of an approved post sends it back for review. A moderator's edit never does.
+     *
+     * @return array<string, mixed>
+     */
+    private function holdForReapproval(Authenticatable $user, Post $post): array
+    {
+        if ($this->access->canModerate($user) || ! $post->isApproved()) {
+            return [];
+        }
+
+        $thread = $post->thread;
+        assert($thread instanceof Thread);
+        $forum = $thread->forum;
+        assert($forum instanceof Forum);
+
+        $isFirstPost = (int) Post::query()->where('thread_id', $post->thread_id)->orderBy('id')->value('id') === (int) $post->getKey();
+        $needsApproval = $isFirstPost
+            ? $this->approvals->threadRequiresApproval($forum, $user)
+            : $this->approvals->replyRequiresApproval($forum, $user);
+
+        if (! $needsApproval) {
+            return [];
+        }
+
+        if ($isFirstPost) {
+            $thread->forceFill(['moderation_status' => ContentModerationStatus::PENDING])->save();
+        }
+
+        return ['moderation_status' => ContentModerationStatus::PENDING, 'approved_by_id' => null, 'approved_at' => null];
     }
 }

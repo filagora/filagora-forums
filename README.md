@@ -281,6 +281,10 @@ differs. Publish it with `php artisan vendor:publish --tag=filagora-forums-confi
 Extend through documented contracts, events and registries. Anything not documented
 is `@internal`.
 
+Step-by-step guides: [post from your own pages](docs/post-from-your-own-pages.md),
+[moderate from your own pages](docs/moderate-from-your-own-pages.md) and
+[notify followers and send digests](docs/notify-followers-and-send-digests.md).
+
 ## Testing
 
 ```bash

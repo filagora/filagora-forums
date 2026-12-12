@@ -30,6 +30,7 @@ use Filagora\Search\Support\IndexDefinition;
 use Filagora\Search\Support\SearchEngines;
 use Filagora\Search\Support\SearchQuery;
 use Filagora\Search\Support\SearchResult;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -420,4 +421,22 @@ it('passes the matching strategy it is asked for on to the engine', function () 
 
     app(ForumSearch::class)->threads(new ForumSearchCriteria(query: 'zen cart 1.5.8', matching: MatchingStrategy::Last), null);
     expect($engine->asked)->toBe(MatchingStrategy::Last);
+});
+
+it('keeps the search in the address of its next page, so the next page is the same search', function () {
+    searchEngineOn('array');
+    $author = TestUser::make('Author');
+    $forum = searchForum();
+    $thread = searchThread($forum, $author, 'Topic');
+    Post::create(['thread_id' => $thread->id, 'author_id' => $author->id, 'body' => 'alpha needle']);
+    Post::create(['thread_id' => $thread->id, 'author_id' => $author->id, 'body' => 'beta needle']);
+    app()->instance('request', Request::create('/forums/search?q=topic&sort=last_post&author_mode=started&since=&post_sort=oldest'));
+    $search = app(ForumSearch::class);
+
+    $threads = $search->threads(new ForumSearchCriteria('topic'), null)->url(2);
+    $posts = $search->posts(Post::query()->where('thread_id', $thread->id), new ForumSearchCriteria('needle'), approvedOnly: true, postsPerPage: 1)->url(2);
+
+    foreach ([$threads, $posts] as $url) {
+        expect($url)->toContain('/forums/search?')->and($url)->toContain('q=topic')->and($url)->toContain('sort=last_post')->and($url)->toContain('page=2');
+    }
 });

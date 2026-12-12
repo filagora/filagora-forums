@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The links to the other pages of a thread search and of a search inside one thread keep the search (`?q=…&sort=…&page=2`). They had been a bare `?page=2`, so the next page was an empty search.
+
 ## [0.6.14] - 2026-12-03
 
 ### Fixed

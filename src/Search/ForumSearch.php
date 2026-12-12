@@ -76,7 +76,8 @@ class ForumSearch
             ->filter(fn (?Thread $thread): bool => $thread instanceof Thread && $this->stillVisible($thread, $scope, $viewerId))
             ->values();
 
-        return new LengthAwarePaginator($threads, $result->total, self::PER_PAGE, $page, ['path' => LengthAwarePaginator::resolveCurrentPath()]);
+        // withQueryString(): the links to the other pages are the same search, not a bare `?page=2`.
+        return (new LengthAwarePaginator($threads, $result->total, self::PER_PAGE, $page, ['path' => LengthAwarePaginator::resolveCurrentPath()]))->withQueryString();
     }
 
     /**
@@ -151,7 +152,8 @@ class ForumSearch
             ->when($criteria->sinceTimestamp() !== null, fn (Builder $query) => $query->where($col('created_at'), '>=', date('Y-m-d H:i:s', (int) $criteria->sinceTimestamp())))
             ->orderBy($col('created_at'), $order)
             ->orderBy($col('id'), $order)
-            ->paginate(self::PER_PAGE, [$col('*')], 'page', $page);
+            ->paginate(self::PER_PAGE, [$col('*')], 'page', $page)
+            ->withQueryString();
 
         $matches->getCollection()->each(function (Post $post) use ($visiblePosts, $postsPerPage, $col): void {
             $position = (clone $visiblePosts)

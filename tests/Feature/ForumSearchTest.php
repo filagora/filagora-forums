@@ -440,3 +440,7 @@ it('keeps the search in the address of its next page, so the next page is the sa
         expect($url)->toContain('/forums/search?')->and($url)->toContain('q=topic')->and($url)->toContain('sort=last_post')->and($url)->toContain('page=2');
     }
 });
+
+it('asks the engine to sort straight after the word match, so the newest threads come first on Meilisearch', function () {
+    expect(app(ThreadSearchIndex::class)->definition()->sortBeforeRelevance)->toBeTrue();
+});

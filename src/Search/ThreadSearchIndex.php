@@ -39,6 +39,9 @@ final class ThreadSearchIndex implements GroupedSearchIndex
             searchable: ['title', 'forum_name', 'slug', 'post_search_text'],
             filterable: ['forum_id', 'forum_is_active', 'author_id', 'post_author_ids', 'reply_count', 'created_at_ts', 'last_post_at_ts'],
             sortable: ['last_post_at_ts', 'created_at_ts', 'reply_count'],
+            // The default search lists the newest threads first; Meilisearch would put a closer match
+            // from years ago ahead of them (planning site #178).
+            sortBeforeRelevance: true,
         );
     }
 

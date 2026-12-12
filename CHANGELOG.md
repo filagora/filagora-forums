@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The thread index asks for its sort to rank straight after the word match (`sortBeforeRelevance`), so on Meilisearch a newest-first search lists the newest of the matching threads first, not a closer match from years ago. Needs `filagora-search` 0.2.8; the package now conflicts with older versions.
+
 ## [0.6.15] - 2026-12-12
 
 ### Fixed

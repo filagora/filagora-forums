@@ -444,3 +444,94 @@ it('keeps the search in the address of its next page, so the next page is the sa
 it('asks the engine to sort straight after the word match, so the newest threads come first on Meilisearch', function () {
     expect(app(ThreadSearchIndex::class)->definition()->sortBeforeRelevance)->toBeTrue();
 });
+
+function searchPost(Thread $thread, TestUser $author, string $body, string $at, array $extra = []): Post
+{
+    $post = Post::create(array_merge(['thread_id' => $thread->id, 'author_id' => $author->id, 'body' => $body], $extra));
+    $post->forceFill(['created_at' => $at])->save();
+
+    return $post;
+}
+
+/**
+ * @return list<int>
+ */
+function postsAcrossFound(?TestUser $viewer, ForumSearchCriteria $criteria, int $page = 1): array
+{
+    config(['filagora-forums.search.fulltext' => false]);
+    app()->forgetInstance(ForumSearch::class);
+
+    return app(ForumSearch::class)->postsAcross($criteria, $viewer, $page)->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+}
+
+it('lists the posts that match across forums, newest first', function () {
+    $author = TestUser::make('Author');
+    $first = searchThread(searchForum('One'), $author, 'Old thread');
+    $second = searchThread(searchForum('Two'), $author, 'Other thread');
+    $old = searchPost($first, $author, 'ot_gv total is wrong', '2020-01-01 10:00:00');
+    $new = searchPost($second, $author, 'Fixed ot_gv rounding', '2024-03-01 10:00:00');
+    $mid = searchPost($first, $author, 'ot_gv again', '2022-06-01 10:00:00');
+    searchPost($first, $author, 'nothing relevant', '2025-01-01 10:00:00');
+
+    expect(postsAcrossFound(null, new ForumSearchCriteria('ot_gv')))->toBe([$new->id, $mid->id, $old->id])
+        ->and(postsAcrossFound(null, new ForumSearchCriteria('zzzmissing')))->toBe([]);
+});
+
+it('lists only posts the viewer could read on their thread page', function () {
+    $author = TestUser::make('Author');
+    $member = TestUser::make('Member');
+    $public = searchPost(searchThread(searchForum('Public'), $author, 'T'), $author, 'shared words', '2024-01-01 00:00:00');
+    $registered = searchPost(searchThread(searchForum('Members', ForumVisibility::REGISTERED), $author, 'T'), $author, 'shared words', '2024-01-02 00:00:00');
+    searchPost(searchThread(searchForum('Staff', ForumVisibility::STAFF_ONLY), $author, 'T'), $author, 'shared words', '2024-01-03 00:00:00');
+    $mineForum = searchForum('Private', ForumVisibility::STAFF_AUTHOR_ONLY);
+    $own = searchPost(searchThread($mineForum, $member, 'T'), $member, 'shared words', '2024-01-04 00:00:00');
+    searchPost(searchThread($mineForum, $author, 'T'), $author, 'shared words', '2024-01-05 00:00:00');
+    $criteria = new ForumSearchCriteria('shared');
+
+    expect(postsAcrossFound(null, $criteria))->toBe([$public->id])
+        ->and(postsAcrossFound($member, $criteria))->toBe([$own->id, $registered->id, $public->id]);
+});
+
+it('leaves out deleted and unapproved posts, unapproved threads and inactive forums', function () {
+    $author = TestUser::make('Author');
+    $thread = searchThread(searchForum(), $author, 'Good');
+    $good = searchPost($thread, $author, 'needle here', '2024-01-01 00:00:00');
+    searchPost($thread, $author, 'needle deleted', '2024-01-02 00:00:00', ['is_deleted' => true]);
+    searchPost($thread, $author, 'needle pending', '2024-01-03 00:00:00', ['moderation_status' => ContentModerationStatus::PENDING]);
+    searchPost(searchThread(searchForum('Off', active: false), $author, 'T'), $author, 'needle off', '2024-01-04 00:00:00');
+    searchPost(searchThread(searchForum('Other'), $author, 'T', ['moderation_status' => ContentModerationStatus::PENDING]), $author, 'needle held', '2024-01-05 00:00:00');
+
+    expect(postsAcrossFound(null, new ForumSearchCriteria('needle')))->toBe([$good->id]);
+});
+
+it('narrows the posts to one forum, one author or a period', function () {
+    $ann = TestUser::make('Ann');
+    $bob = TestUser::make('Bob');
+    $one = searchForum('One');
+    $two = searchForum('Two');
+    $annOne = searchPost(searchThread($one, $ann, 'T'), $ann, 'topic text', now()->subDays(40)->toDateTimeString());
+    $bobOne = searchPost(searchThread($one, $ann, 'T'), $bob, 'topic text', now()->subDay()->toDateTimeString());
+    $annTwo = searchPost(searchThread($two, $ann, 'T'), $ann, 'topic text', now()->subDays(2)->toDateTimeString());
+
+    expect(postsAcrossFound(null, new ForumSearchCriteria('topic', forumId: $one->id)))->toBe([$bobOne->id, $annOne->id])
+        ->and(postsAcrossFound(null, new ForumSearchCriteria('topic', authorId: $bob->id)))->toBe([$bobOne->id])
+        ->and(postsAcrossFound(null, new ForumSearchCriteria('topic', since: '7d')))->toBe([$bobOne->id, $annTwo->id])
+        ->and(postsAcrossFound($ann, new ForumSearchCriteria('topic', mineUserId: $ann->id)))->toBe([$annTwo->id, $annOne->id]);
+});
+
+it('pages the posts without counting them', function () {
+    $author = TestUser::make('Author');
+    $thread = searchThread(searchForum(), $author, 'Busy');
+
+    foreach (range(1, ForumSearch::PER_PAGE + 3) as $i) {
+        searchPost($thread, $author, 'repeated word', now()->subMinutes(100 - $i)->toDateTimeString());
+    }
+
+    config(['filagora-forums.search.fulltext' => false]);
+    app()->forgetInstance(ForumSearch::class);
+    $first = app(ForumSearch::class)->postsAcross(new ForumSearchCriteria('repeated'), null, 1);
+
+    expect($first->items())->toHaveCount(ForumSearch::PER_PAGE)
+        ->and($first->hasMorePages())->toBeTrue()
+        ->and(postsAcrossFound(null, new ForumSearchCriteria('repeated'), 2))->toHaveCount(3);
+});

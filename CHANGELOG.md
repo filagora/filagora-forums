@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ForumSearch::postsAcross()`: the posts that match, newest first, across every forum the viewer may read or in one forum. The posts are not in the search engine, so it asks the database (MariaDB's FULLTEXT index on the post text, LIKE without one) and pages with next and previous only. It lists only approved posts in approved threads and active forums.
+
 ## [0.6.16] - 2026-12-12
 
 ### Changed

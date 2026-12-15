@@ -25,13 +25,16 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The forum search. `threads()` finds threads the viewer may see: visibility becomes a filter
  * built from the viewer's `ForumViewerScope` (so no engine re-implements it), the engine returns
  * ids, and the rows are loaded and re-checked, because an index is only as fresh as its last sync.
- * `unapproved()` and `posts()` are database queries by nature.
+ * `unapproved()`, `posts()` (inside one thread) and `postsAcross()` (every post that matches, newest
+ * first) are database queries by nature.
  */
 class ForumSearch
 {
@@ -165,6 +168,76 @@ class ForumSearch
             $post->setAttribute('search_post_number', $position);
             $post->setAttribute('search_page', (int) ceil($position / max(1, $postsPerPage)));
         });
+
+        return $matches;
+    }
+
+    /**
+     * Posts, not threads, that match across the forums the viewer may see (or in one forum), newest
+     * first: every approved post whose text has the search words, in an active forum, in an approved
+     * thread the viewer can read. The posts are not in the search engine, so this is a database
+     * query: MariaDB's FULLTEXT index on the post text, or LIKE where there is none. It pages with
+     * "next" and "previous" only, because counting every match of a common word is the slow part.
+     *
+     * @return Paginator<int, Post>
+     */
+    public function postsAcross(ForumSearchCriteria $criteria, ?Authenticatable $viewer, int $page = 1): Paginator
+    {
+        $scope = $this->access->forumScopeFor($viewer);
+        $viewerId = $viewer?->getAuthIdentifier();
+
+        if (! $this->canSeeAnything($scope, $viewerId)) {
+            return new Paginator([], self::PER_PAGE, $page);
+        }
+
+        $postModel = Models::class('post');
+        $posts = (new $postModel)->getTable();
+        $threads = (new (Models::class('thread')))->getTable();
+        $forums = (new (Models::class('forum')))->getTable();
+
+        $query = $postModel::query()
+            ->select("{$posts}.*")
+            ->join($threads, "{$threads}.id", '=', "{$posts}.thread_id")
+            ->join($forums, "{$forums}.id", '=', "{$threads}.forum_id")
+            ->where("{$forums}.is_active", true)
+            ->where("{$threads}.moderation_status", ContentModerationStatus::APPROVED->value)
+            ->where("{$posts}.is_deleted", false)
+            ->where("{$posts}.moderation_status", ContentModerationStatus::APPROVED->value);
+
+        if (! $scope->unrestricted) {
+            $query->where(function (Builder $visible) use ($scope, $viewerId, $threads): void {
+                $visible->whereIn("{$threads}.forum_id", $scope->fullForumIds ?: [0]);
+
+                if ($scope->ownThreadsForumIds !== [] && $viewerId !== null) {
+                    $visible->orWhere(fn (Builder $own) => $own
+                        ->whereIn("{$threads}.forum_id", $scope->ownThreadsForumIds)
+                        ->where("{$threads}.author_id", $viewerId));
+                }
+            });
+        }
+
+        $query
+            ->when($criteria->forumId !== null, fn (Builder $query) => $query->where("{$threads}.forum_id", $criteria->forumId))
+            ->when($criteria->authorId !== null, fn (Builder $query) => $query->where("{$posts}.author_id", $criteria->authorId))
+            ->when($criteria->mineUserId !== null, fn (Builder $query) => $query->where("{$posts}.author_id", $criteria->mineUserId))
+            ->when($criteria->sinceTimestamp() !== null, fn (Builder $query) => $query->where("{$posts}.created_at", '>=', date('Y-m-d H:i:s', (int) $criteria->sinceTimestamp())))
+            ->when($criteria->query !== '', function (Builder $query) use ($criteria, $posts): void {
+                if (config('filagora-forums.search.fulltext', true) && in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                    $query->whereFullText("{$posts}.body", '"'.str_replace('"', '', $criteria->query).'"', ['mode' => 'boolean']);
+
+                    return;
+                }
+
+                $query->where("{$posts}.body", 'like', $this->like($criteria->query));
+            });
+
+        /** @var Paginator<int, Post> $matches */
+        $matches = $query
+            ->with(['thread.forum', 'author'])
+            ->orderByDesc("{$posts}.created_at")
+            ->orderByDesc("{$posts}.id")
+            ->simplePaginate(self::PER_PAGE, ["{$posts}.*"], 'page', max(1, $page))
+            ->withQueryString();
 
         return $matches;
     }

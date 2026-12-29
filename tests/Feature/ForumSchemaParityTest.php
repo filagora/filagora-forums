@@ -21,7 +21,7 @@ it('ships a snapshot of the twenty-two forum tables that matches the migration, 
 
     expect($snapshot)->not->toBeNull()
         ->and(array_keys($snapshot->tables))->toBe(FORUM_TABLES)
-        ->and($snapshot->migrationNames())->toBe(['2026_10_11_000000_create_filagora_forum_tables', '2026_10_14_000000_create_filagora_announcement_tables', '2026_10_15_000000_create_filagora_poll_tables', '2026_10_15_100000_create_filagora_reaction_tables', '2026_10_15_200000_create_filagora_subscription_tables', '2026_10_16_000000_create_filagora_read_tracking_tables', '2026_10_16_100000_create_filagora_mention_table', '2026_10_16_200000_create_filagora_attachment_table', '2026_11_04_000000_add_noindex_to_forums_table', '2026_11_04_100000_create_filagora_forum_subscription_table']);
+        ->and($snapshot->migrationNames())->toBe(['2026_10_11_000000_create_filagora_forum_tables', '2026_10_14_000000_create_filagora_announcement_tables', '2026_10_15_000000_create_filagora_poll_tables', '2026_10_15_100000_create_filagora_reaction_tables', '2026_10_15_200000_create_filagora_subscription_tables', '2026_10_16_000000_create_filagora_read_tracking_tables', '2026_10_16_100000_create_filagora_mention_table', '2026_10_16_200000_create_filagora_attachment_table', '2026_11_04_000000_add_noindex_to_forums_table', '2026_11_04_100000_create_filagora_forum_subscription_table', '2026_12_28_000000_add_thread_id_to_posts_author_visible_count_index']);
 
     foreach ($snapshot->tables as $base => $expected) {
         expect(TableShape::inspect($base)->differencesFrom($expected, compareColumnOrder: true))->toBe([], $base);
@@ -57,7 +57,7 @@ it('keeps the tuned listing indexes on threads and posts', function () {
         ->and($threads['threads_slug_unique']['unique'])->toBeTrue()
         ->and($posts['posts_thread_visible_order_idx']['columns'])->toBe(['thread_id', 'is_deleted', 'created_at', 'id'])
         ->and($posts['posts_thread_visible_count_idx']['columns'])->toBe(['thread_id', 'is_deleted', 'moderation_status', 'id'])
-        ->and($posts['posts_author_visible_count_idx']['columns'])->toBe(['author_id', 'is_deleted', 'moderation_status'])
+        ->and($posts['posts_author_visible_count_idx']['columns'])->toBe(['author_id', 'is_deleted', 'moderation_status', 'thread_id'])
         ->and(count($threads))->toBe(17)
         ->and(count($posts))->toBe(16);
 });

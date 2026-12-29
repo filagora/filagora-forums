@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Filagora\Forums\Search;
 
 use Filagora\Forums\Enums\ContentModerationStatus;
+use Filagora\Forums\Exceptions\SearchTooBroad;
 use Filagora\Forums\Models\Forum;
 use Filagora\Forums\Models\Post;
 use Filagora\Forums\Models\Thread;
@@ -178,8 +179,11 @@ class ForumSearch
      * thread the viewer can read. The posts are not in the search engine, so this is a database
      * query: MariaDB's FULLTEXT index on the post text, or LIKE where there is none. It pages with
      * "next" and "previous" only, because counting every match of a common word is the slow part.
+     * Even a page has to sort every match first, so the query runs under `search.post_time_limit`.
      *
      * @return Paginator<int, Post>
+     *
+     * @throws SearchTooBroad when the search runs past that limit; its message is for the user.
      */
     public function postsAcross(ForumSearchCriteria $criteria, ?Authenticatable $viewer, int $page = 1): Paginator
     {
@@ -231,13 +235,19 @@ class ForumSearch
                 $query->where("{$posts}.body", 'like', $this->like($criteria->query));
             });
 
-        /** @var Paginator<int, Post> $matches */
-        $matches = $query
+        $query
             ->with(['thread.forum', 'author'])
             ->orderByDesc("{$posts}.created_at")
-            ->orderByDesc("{$posts}.id")
-            ->simplePaginate(self::PER_PAGE, ["{$posts}.*"], 'page', max(1, $page))
-            ->withQueryString();
+            ->orderByDesc("{$posts}.id");
+
+        $limit = config('filagora-forums.search.post_time_limit');
+
+        /** @var Paginator<int, Post> $matches */
+        $matches = SearchTimeLimit::run(
+            $query->getConnection(),
+            is_numeric($limit) ? (float) $limit : null,
+            fn (): Paginator => $query->simplePaginate(self::PER_PAGE, ["{$posts}.*"], 'page', max(1, $page)),
+        )->withQueryString();
 
         return $matches;
     }

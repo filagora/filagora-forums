@@ -992,6 +992,7 @@ return [
                         'author_id',
                         'is_deleted',
                         'moderation_status',
+                        'thread_id',
                     ],
                     'unique' => false,
                     'primary' => false,

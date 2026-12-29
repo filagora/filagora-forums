@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `posts_author_visible_count_idx` now ends with `thread_id`, so counting a member's visible posts (joined to their threads to keep out the ones the viewer may not see) reads the index alone instead of every one of the member's post rows. On a table larger than the buffer pool that took a 63,000-post member's count from over six seconds to a fifth of a second. The migration skips a site that already widened the index by hand, and on MariaDB and MySQL it swaps the index in one online statement.
+
 ## [0.6.18] - 2026-12-29
 
 ### Changed

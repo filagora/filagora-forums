@@ -566,6 +566,16 @@ it('keeps a lower statement limit the host already set, and still says the searc
     }
 });
 
+// MariaDB reports 188, not 1969, when the limit expires while InnoDB is still matching the FULLTEXT
+// index. Reproducing that takes a table of hundreds of thousands of posts, so the error is made here.
+it('treats a timeout during the FULLTEXT match as too broad too', function () {
+    $interrupted = new PDOException('Operation was interrupted by end user');
+    $interrupted->errorInfo = ['HY000', 188, 'Operation was interrupted by end user'];
+
+    expect(fn () => SearchTimeLimit::run(DB::connection(), 3.0, fn () => throw new QueryException('testing', 'select 1', [], $interrupted)))
+        ->toThrow(SearchTooBroad::class);
+});
+
 it('lets other query errors through', function () {
     expect(fn () => SearchTimeLimit::run(DB::connection(), 3.0, fn () => DB::select('select * from no_such_table')))
         ->toThrow(QueryException::class);

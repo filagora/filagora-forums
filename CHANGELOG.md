@@ -7,7 +7,7 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
-- `ForumSearch::postsAcross()` runs under a time limit of its own, `search.post_time_limit` (3 seconds by default; null or 0 turns it off), and throws `Filagora\Forums\Exceptions\SearchTooBroad` when it runs past it. A FULLTEXT match on a common word must fetch and sort every matching post before the first page: one word matching a third of a million-post forum took over 40 seconds. Catch the exception and show its message, which asks for another word, a forum or a period. On MariaDB and MySQL only; a lower limit the host already set is kept, and the session's own limit is put back afterwards.
+- `ForumSearch::postsAcross()` runs under a time limit of its own, `search.post_time_limit` (3 seconds by default; null or 0 turns it off), and throws `Filagora\Forums\Exceptions\SearchTooBroad` when it runs past it. A FULLTEXT match on a common word must fetch and sort every matching post before the first page: one word matching a third of a million-post forum took over 40 seconds. It is not a hard bound: MariaDB finishes matching the FULLTEXT index before it acts on the limit. Catch the exception and show its message, which asks for another word, a forum or a period. On MariaDB and MySQL only; a lower limit the host already set is kept, and the session's own limit is put back afterwards.
 
 ### Fixed
 

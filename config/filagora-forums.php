@@ -223,6 +223,10 @@ return [
     'search' => [
         'fulltext' => true,
         'post_text_limit' => 50000,
+        // Seconds the posts search may run before it gives up with SearchTooBroad (MariaDB and
+        // MySQL only). A common word can match a third of a large forum's posts, and every match
+        // is fetched and sorted before the first page. null or 0: no limit of its own.
+        'post_time_limit' => 3,
     ],
 
 ];

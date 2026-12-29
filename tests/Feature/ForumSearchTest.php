@@ -5,12 +5,14 @@ declare(strict_types=1);
 use Filagora\Core\Support\Tables;
 use Filagora\Forums\Enums\ContentModerationStatus;
 use Filagora\Forums\Enums\ForumVisibility;
+use Filagora\Forums\Exceptions\SearchTooBroad;
 use Filagora\Forums\Models\Forum;
 use Filagora\Forums\Models\ForumGroup;
 use Filagora\Forums\Models\Post;
 use Filagora\Forums\Models\Thread;
 use Filagora\Forums\Search\ForumSearch;
 use Filagora\Forums\Search\ForumSearchCriteria;
+use Filagora\Forums\Search\SearchTimeLimit;
 use Filagora\Forums\Search\ThreadDatabaseSearch;
 use Filagora\Forums\Search\ThreadSearchIndex;
 use Filagora\Forums\Services\ForumAccess;
@@ -30,6 +32,7 @@ use Filagora\Search\Support\IndexDefinition;
 use Filagora\Search\Support\SearchEngines;
 use Filagora\Search\Support\SearchQuery;
 use Filagora\Search\Support\SearchResult;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -534,4 +537,82 @@ it('pages the posts without counting them', function () {
     expect($first->items())->toHaveCount(ForumSearch::PER_PAGE)
         ->and($first->hasMorePages())->toBeTrue()
         ->and(postsAcrossFound(null, new ForumSearchCriteria('repeated'), 2))->toHaveCount(3);
+});
+
+function sessionStatementTime(): float
+{
+    return (float) DB::selectOne('select @@session.max_statement_time as v')->v;
+}
+
+it('ends a search query that runs past its time limit with SearchTooBroad, and puts the session limit back', function () {
+    DB::statement('set session max_statement_time = 0');
+    $started = microtime(true);
+
+    expect(fn () => SearchTimeLimit::run(DB::connection(), 0.2, fn () => DB::select('select sleep(3)')))
+        ->toThrow(SearchTooBroad::class, 'matches too many posts')
+        ->and(microtime(true) - $started)->toBeLessThan(2.0)
+        ->and(sessionStatementTime())->toBe(0.0);
+});
+
+it('keeps a lower statement limit the host already set, and still says the search is too broad', function () {
+    DB::statement('set session max_statement_time = 0.2');
+
+    try {
+        expect(fn () => SearchTimeLimit::run(DB::connection(), 3.0, fn () => DB::select('select sleep(3)')))
+            ->toThrow(SearchTooBroad::class)
+            ->and(sessionStatementTime())->toBe(0.2);
+    } finally {
+        DB::statement('set session max_statement_time = 0');
+    }
+});
+
+// MariaDB reports 188, not 1969, when the limit expires while InnoDB is still matching the FULLTEXT
+// index. Reproducing that takes a table of hundreds of thousands of posts, so the error is made here.
+it('treats a timeout during the FULLTEXT match as too broad too', function () {
+    $interrupted = new PDOException('Operation was interrupted by end user');
+    $interrupted->errorInfo = ['HY000', 188, 'Operation was interrupted by end user'];
+
+    expect(fn () => SearchTimeLimit::run(DB::connection(), 3.0, fn () => throw new QueryException('testing', 'select 1', [], $interrupted)))
+        ->toThrow(SearchTooBroad::class);
+});
+
+it('lets other query errors through', function () {
+    expect(fn () => SearchTimeLimit::run(DB::connection(), 3.0, fn () => DB::select('select * from no_such_table')))
+        ->toThrow(QueryException::class);
+});
+
+it('runs the posts search under the configured time limit and restores the session afterwards', function () {
+    $author = TestUser::make('Author');
+    $post = searchPost(searchThread(searchForum(), $author, 'T'), $author, 'needle here', '2024-01-01 00:00:00');
+    config(['filagora-forums.search.post_time_limit' => 2.5]);
+    DB::statement('set session max_statement_time = 0');
+    $statements = [];
+    DB::listen(function ($query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    expect(postsAcrossFound(null, new ForumSearchCriteria('needle')))->toBe([$post->id]);
+
+    $set = array_search('set session max_statement_time = 2.500000', $statements, true);
+    $search = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'like ?') && str_starts_with($sql, 'select'));
+    $restore = array_search('set session max_statement_time = 0.000000', $statements, true);
+
+    expect($set)->toBeInt()
+        ->and($search)->toBeGreaterThan($set)
+        ->and($restore)->toBeGreaterThan($search)
+        ->and(sessionStatementTime())->toBe(0.0);
+});
+
+it('works out what a viewer may see with one query for the groups, however many forums there are', function () {
+    foreach (range(1, 6) as $n) {
+        $group = ForumGroup::query()->create(['slug' => 'g-'.$n, 'name' => 'Group '.$n]);
+        Forum::create(['forum_group_id' => $group->id, 'name' => 'Forum '.$n, 'slug' => 'f-'.uniqid(), 'visibility' => ForumVisibility::PUBLIC, 'is_active' => true]);
+    }
+
+    DB::enableQueryLog();
+    $scope = app(ForumAccess::class)->forumScopeFor(TestUser::make('Member'));
+    $groupQueries = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains($query['query'], Tables::name('forum_groups')));
+
+    expect($scope->fullForumIds)->toHaveCount(6)
+        ->and($groupQueries)->toHaveCount(2);
 });

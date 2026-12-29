@@ -289,7 +289,7 @@ class ForumAccess
         $activeGroupIds = $groupModel::query()->where('is_active', true)->pluck('id')->all();
 
         /** @var iterable<Forum> $forums */
-        $forums = $forumModel::query()->where('is_active', true)->whereIn('forum_group_id', $activeGroupIds)->orderBy('id')->get();
+        $forums = $forumModel::query()->with('group')->where('is_active', true)->whereIn('forum_group_id', $activeGroupIds)->orderBy('id')->get();
 
         foreach ($forums as $forum) {
             if (! $this->canViewForum($forum, $user, $authored)) {

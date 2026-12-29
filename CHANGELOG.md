@@ -9,6 +9,16 @@ All notable changes to this package are documented here. The format follows
 
 - `posts_author_visible_count_idx` now ends with `thread_id`, so counting a member's visible posts (joined to their threads to keep out the ones the viewer may not see) reads the index alone instead of every one of the member's post rows. On a table larger than the buffer pool that took a 63,000-post member's count from over six seconds to a fifth of a second. The migration skips a site that already widened the index by hand, and on MariaDB and MySQL it swaps the index in one online statement.
 
+## [0.6.18] - 2026-12-29
+
+### Changed
+
+- `ForumSearch::postsAcross()` runs under a time limit of its own, `search.post_time_limit` (3 seconds by default; null or 0 turns it off), and throws `Filagora\Forums\Exceptions\SearchTooBroad` when it runs past it. A FULLTEXT match on a common word must fetch and sort every matching post before the first page: one word matching a third of a million-post forum took over 40 seconds. It is not a hard bound: MariaDB finishes matching the FULLTEXT index before it acts on the limit. Catch the exception and show its message, which asks for another word, a forum or a period. On MariaDB and MySQL only; a lower limit the host already set is kept, and the session's own limit is put back afterwards.
+
+### Fixed
+
+- `ForumAccess::forumScopeFor()` loads the forums' groups with them, instead of one query per forum to check its group is still active.
+
 ## [0.6.17] - 2026-12-16
 
 ### Added

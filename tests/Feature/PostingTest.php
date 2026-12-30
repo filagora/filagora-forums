@@ -424,6 +424,19 @@ it('refuses to start a thread where the user may not, and says why', function ()
         ->and(Thread::count())->toBe(1);
 });
 
+it('lets staff acting as staff reply to a locked thread, and nobody else', function () {
+    $author = TestUser::make('Author');
+    $staff = pEntitled(TestUser::make('Staff'), Abilities::MODERATE);
+    $member = TestUser::make('Member');
+    $locked = pThreadBy(pForum(), $author, ['is_locked' => true]);
+    $reply = fn ($user) => fn () => app(Posting::class)->reply($user, $locked, 'Answer '.uniqid());
+
+    expect(pDenial($reply($staff)))->toBeNull()
+        ->and(pDenial($reply($member)))->toBe(PostingDenial::THREAD_LOCKED)
+        ->and(pDenial($reply($author)))->toBe(PostingDenial::THREAD_LOCKED)
+        ->and($locked->fresh()->is_locked)->toBeTrue();
+});
+
 it('refuses a reply where the user may not, and says why', function () {
     $author = TestUser::make('Author');
     $replier = TestUser::make('Replier');

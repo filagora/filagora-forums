@@ -102,7 +102,8 @@ class Posting
             throw new PostingNotPermitted(PostingDenial::THREAD_NOT_ACCESSIBLE);
         }
 
-        if ($thread->is_locked) {
+        // A lock stops members, not staff acting as staff: they can still answer a locked thread.
+        if ($thread->is_locked && ! $this->access->actsAsStaff($user)) {
             throw new PostingNotPermitted(PostingDenial::THREAD_LOCKED);
         }
 

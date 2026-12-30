@@ -5,6 +5,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Staff acting as staff can reply to a locked thread; `Posting::reply` still refuses everyone else with `PostingDenial::THREAD_LOCKED`. Staff who have switched their privileges off are refused like members.
+
 ## [0.6.19] - 2026-12-29
 
 ### Changed
